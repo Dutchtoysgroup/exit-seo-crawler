@@ -353,6 +353,7 @@ import {
   resolveApproval,
   runAssistantTurn,
 } from './assistant.js';
+import { isAppDocumentUrl } from './navigation-policy.js';
 import * as logger from './logger.js';
 import {
   dbReaderPool,
@@ -3731,14 +3732,12 @@ function installWebContentsPolicy(): void {
     });
 
     contents.on('will-navigate', (event, url) => {
-      // The renderer only ever legitimately navigates within its own
-      // bundle (file:// in production, the Vite dev server in development).
+      // The renderer only ever legitimately navigates within its own page
+      // (index.html in production, the Vite dev server in development).
       // Anything else is either a hijack attempt or an accident; send real
       // web links to the OS browser instead.
-      const devUrl = process.env['ELECTRON_RENDERER_URL'];
-      const allowed =
-        url.startsWith('file://') || (devUrl ? url.startsWith(devUrl) : false);
-      if (allowed) return;
+      const rendererHtml = join(__dirname, '../renderer/index.html');
+      if (isAppDocumentUrl(url, rendererHtml, process.env['ELECTRON_RENDERER_URL'])) return;
       event.preventDefault();
       if (isSafeExternalUrl(url)) void shell.openExternal(url);
     });

@@ -89,6 +89,9 @@ export function App() {
     async function onDrop(e: DragEvent): Promise<void> {
       const files = e.dataTransfer?.files;
       if (!files || files.length === 0) return;
+      // Always: the default action for a dropped file is to open it in place
+      // of the app, also for the types not handled below.
+      e.preventDefault();
       const file = files[0];
       if (!file) return;
       const name = file.name.toLowerCase();
@@ -97,7 +100,6 @@ export function App() {
       // from the OS file system; we route to `projectOpen` which swaps
       // the active DB and refreshes the UI.
       if (name.endsWith('.seoproject')) {
-        e.preventDefault();
         const fileWithPath = file as File & { path?: string };
         const filePath = fileWithPath.path;
         if (!filePath) {
@@ -120,7 +122,6 @@ export function App() {
         return;
       }
       if (!/\.(txt|csv|list)$/.test(name)) return;
-      e.preventDefault();
       const text = await file.text();
       const urls: string[] = [];
       for (const raw of text.split(/\r?\n/)) {
