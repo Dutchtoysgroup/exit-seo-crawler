@@ -5,7 +5,7 @@
  * the tests compare what the crawler recorded against that answer instead
  * of against whatever the internet served that day. Unknown paths are 404.
  */
-import { createServer, type IncomingMessage, type Server } from 'node:http';
+import { createServer, type IncomingHttpHeaders, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 export interface FixtureRoute {
@@ -20,6 +20,7 @@ export interface FixtureRequest {
   method: string;
   path: string;
   userAgent: string;
+  headers: IncomingHttpHeaders;
 }
 
 export interface FixtureSite {
@@ -62,6 +63,7 @@ export async function startFixtureSite(
       method: req.method ?? 'GET',
       path,
       userAgent: String(req.headers['user-agent'] ?? ''),
+      headers: req.headers,
     });
     const route = routes[path];
     const respond = (): void => {

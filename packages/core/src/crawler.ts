@@ -1778,8 +1778,7 @@ export class Crawler extends EventEmitter {
           const result = await probeManifest(url, {
             userAgent: this.resolveUserAgent(url),
             acceptLanguage: this.config.acceptLanguage,
-            customHeaders: this.config.customHeaders,
-            auth: this.config.auth,
+            ...this.credentialsFor(url),
           });
           writes.push({
             method: 'setManifestForReferrers',
@@ -1858,8 +1857,7 @@ export class Crawler extends EventEmitter {
           dims = await probeSocialImageDimensions(src, {
             userAgent: this.resolveUserAgent(src),
             acceptLanguage: this.config.acceptLanguage,
-            customHeaders: this.config.customHeaders,
-            auth: this.config.auth,
+            ...this.credentialsFor(src),
           });
         } catch {
           dims = null;
@@ -1940,8 +1938,7 @@ export class Crawler extends EventEmitter {
         await this.probeTick(progress);
         const fetched = await fetchForParity(src.url, userAgent, {
           acceptLanguage: this.config.acceptLanguage,
-          customHeaders: this.config.customHeaders,
-          auth: this.config.auth,
+          ...this.credentialsFor(src.url),
         });
         let page: ParsedPage | null = null;
         if (fetched.html) {
@@ -2022,8 +2019,7 @@ export class Crawler extends EventEmitter {
           const result = await probePdfMetadata(url, {
             userAgent: this.resolveUserAgent(url),
             acceptLanguage: this.config.acceptLanguage,
-            customHeaders: this.config.customHeaders,
-            auth: this.config.auth,
+            ...this.credentialsFor(url),
           });
           const hasMeta =
             result.title !== null ||
@@ -2373,6 +2369,8 @@ export class Crawler extends EventEmitter {
       this.db.setMeta('startUrl', fingerprint);
     }
     if (afterReset) await afterReset();
+
+    this.fixedCrawlHosts = new Set(urls.map((u) => new URL(u).hostname));
 
     // Force exact-url scope so anything fetched in fetchAndProcess never
     // re-enqueues its outlinks, and bake the first URL into startUrl so
@@ -4780,6 +4778,34 @@ export class Crawler extends EventEmitter {
     });
   }
 
+  /** Hosts of the URLs a List / Sitemap crawl was given: chosen by the
+   *  user, so they count as the audited site. Empty in spider mode. */
+  private fixedCrawlHosts = new Set<string>();
+
+  /**
+   * Whether `url` is on a host the crawl's login data is meant for: the
+   * start host, its sibling subdomains when the scope covers them, or a host
+   * from the List / Sitemap input. Host-based on purpose — a page outside the
+   * start folder is still the same site.
+   */
+  private isCredentialHost(url: string): boolean {
+    const scope = this.config.scope === 'all-subdomains' ? 'all-subdomains' : 'subdomain';
+    if (isInScope(this.config.startUrl, url, scope)) return true;
+    try {
+      return this.fixedCrawlHosts.has(new URL(url).hostname);
+    } catch {
+      return false;
+    }
+  }
+
+  /** The configured auth + custom headers for `url`, or none when it is on
+   *  another site (CDN images, external pages with "Crawl external" on). */
+  private credentialsFor(url: string): Pick<CrawlConfig, 'customHeaders' | 'auth'> {
+    return this.isCredentialHost(url)
+      ? { customHeaders: this.config.customHeaders, auth: this.config.auth }
+      : { customHeaders: {}, auth: { type: 'none' } };
+  }
+
   /**
    * Build request headers for a crawl fetch: defaults + auth + any
    * established session cookies. A user-supplied `Cookie` header (via
@@ -4787,11 +4813,12 @@ export class Crawler extends EventEmitter {
    * computed Digest Authorization) is applied last.
    */
   private requestHeaders(url: string, extra?: Record<string, string>): Record<string, string> {
+    const { customHeaders, auth } = this.credentialsFor(url);
     const headers = defaultRequestHeaders(
       this.resolveUserAgent(url),
       this.config.acceptLanguage,
-      this.config.customHeaders,
-      this.config.auth,
+      customHeaders,
+      auth,
     );
     if (this.sessionJar) {
       const hasCookie = Object.keys(headers).some((k) => k.toLowerCase() === 'cookie');
@@ -5050,7 +5077,8 @@ export class Crawler extends EventEmitter {
         if (
           res.status === 401 &&
           this.config.auth.type === 'digest' &&
-          (this.config.auth.username ?? '')
+          (this.config.auth.username ?? '') &&
+          this.isCredentialHost(url)
         ) {
           const challenge = parseDigestChallenge(res.headers.get('www-authenticate'));
           if (challenge) {
